@@ -2,88 +2,95 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Interest Ledger</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
-*{box-sizing:border-box;font-family:system-ui} body{margin:0;background:#f2f2f2;padding:12px}
-h2{text-align:center;margin:6px 0} .card{background:#fff;padding:12px;border-radius:12px;margin-bottom:12px;box-shadow:0 2px 8px #0001}
-input{width:100%;padding:10px;margin:5px 0;border:1px solid #ccc;border-radius:8px;font-size:15px;max-width:100%}
-button{padding:10px 12px;border:0;border-radius:8px;background:#111;color:#fff;margin:4px 2px;cursor:pointer}
-.green{background:#0a7a42}.red{background:#c00}.blue{background:#0b5ed7}.orange{background:#e67e00}.grey{background:#666}
-.flex{display:flex;gap:6px;flex-wrap:wrap} .flex>*{flex:1;min-width:110px}
-table{width:100%;border-collapse:collapse;font-size:13px} th,td{border-bottom:1px solid #eee;padding:6px;text-align:left}
-small{color:#666} .pdf-item{background:#f8f8f8;padding:8px;border-radius:8px;margin:5px 0;display:flex;justify-content:space-between;align-items:center}
+*{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#eef1f4;padding:12px;padding-bottom:30px}
+h2{text-align:center;margin:8px 0 14px;font-size:22px}
+.card{background:#fff;padding:14px;border-radius:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.06);border:1px solid #e8e8e8;overflow:hidden}
+input{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;font-size:16px;background:#fafafa;max-width:100%;display:block}
+input:focus{outline:none;border-color:#111;background:#fff}
+button{padding:11px 12px;border:0;border-radius:10px;background:#111;color:#fff;margin:4px 2px;cursor:pointer;font-size:15px;font-weight:600}
+.green{background:#0a7a42}.red{background:#e11d48}.blue{background:#0b5ed7}.orange{background:#e67e00}.grey{background:#475569}.light{background:#f1f5f9;color:#111}
+.flex{display:flex;gap:8px;flex-wrap:wrap} .flex>*{flex:1;min-width:120px}
+table{width:100%;border-collapse:collapse;font-size:14px} th,td{border-bottom:1px solid #eee;padding:8px 4px;text-align:left}
+small{color:#64748b}
+.client-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.client-name{font-size:19px;font-weight:800}
+.badge{font-size:12px;padding:4px 8px;border-radius:20px;background:#dcfce7;color:#166534;font-weight:700}
+.badge-closed{background:#fee2e2;color:#991b1b}
+.info-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed #eee;font-size:15px}
+.info-row b{font-size:15px}
+.pdf-item{background:#f8fafc;padding:9px 10px;border-radius:10px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;border:1px solid #e2e8f0}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99;padding:14px;overflow:auto}
+.modal-box{background:#fff;border-radius:16px;padding:16px;max-width:520px;margin:20px auto}
 </style>
 </head>
 <body>
 <h2>Interest Ledger</h2>
 
 <div class="card">
-<h3>Add New Client / Loan Entry</h3>
+<h3 style="margin:0 0 8px">Add New Client</h3>
 <input id="cname" placeholder="Client Name">
 <input id="cphone" placeholder="Mobile Number">
-<input id="camt" type="number" placeholder="Given Amount - Ex: 50000">
-<input id="crate" type="number" placeholder="Interest % Monthly - Ex: 1">
+<input id="camt" type="number" placeholder="Given Amount" inputmode="numeric">
+<input id="crate" type="number" placeholder="Interest % Monthly" inputmode="decimal">
 <input id="cdate" type="date">
-<button class="green" onclick="addClient()">+ Add Client</button>
+<button class="green" style="width:100%" onclick="addClient()">+ Add Client</button>
 </div>
 
 <div id="list"></div>
 
 <div class="card">
-<h3>History - All Entries</h3>
+<h3 style="margin:0 0 8px">History - All Entries</h3>
 <div id="history"></div>
+</div>
+
+<div id="statementModal" class="modal" onclick="if(event.target==this) closeStatement()">
+<div class="modal-box">
+<div style="display:flex;justify-content:space-between;align-items:center"><h3 id="stTitle" style="margin:0">Statement</h3><button onclick="closeStatement()">X</button></div>
+<div id="stBody" style="margin-top:12px"></div>
+</div>
 </div>
 
 <script>
 let data = JSON.parse(localStorage.getItem('interestData')||'[]');
+let currentStatementId = null;
 document.getElementById('cdate').value = new Date().toISOString().slice(0,10);
 function save(){ localStorage.setItem('interestData', JSON.stringify(data)); render(); }
 function addClient(){
  let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value, dt=cdate.value||new Date().toISOString().slice(0,10);
- if(!n||!amt||!rate) return alert('Please fill Name, Amount and %');
+ if(!n||!amt||!rate) return alert('Please fill Name, Amount and Interest %');
  data.push({id:Date.now(), name:n, phone:p, given:amt, rate:rate, date:dt, principalPaid:[], interestPaid:[], pdfs:[], closed:false});
  cname.value=cphone.value=camt.value=crate.value=''; document.getElementById('cdate').value=new Date().toISOString().slice(0,10); save();
 }
 function totalPrincipalPaid(c){ return c.principalPaid.reduce((s,p)=>s+p.amount,0); }
 function totalInterestPaid(c){ return c.interestPaid.reduce((s,p)=>s+p.amount,0); }
 function remainingPrincipal(c){ return Math.max(0, c.given - totalPrincipalPaid(c)); }
-function totalInterestDue(c){
- let start = new Date(c.date);
- let now = new Date();
- let days = Math.max(0, (now - start)/(1000*60*60*24));
- let months = days/30;
- return Math.round(c.given * c.rate / 100 * months);
- // Note: Simple calculation on Given Amount for pending display, actual monthly reducing is shown in PDF
-}
 function pendingInterest(c){
- // Pending = Total Due - Total Paid, can go minus for Advance
- let due = 0;
- let bal = c.given;
- let lastDate = new Date(c.date);
- // Simple monthly reducing simulation
- let allPayments = [...c.principalPaid.map(p=>({...p,type:'P'})), ...c.interestPaid.map(p=>({...p,type:'I'}))].sort((a,b)=>new Date(a.date)-new Date(b.date));
- let curBal = c.given;
- let curDate = new Date(c.date);
- let now = new Date();
- // Calculate interest month by month approx
- let months = Math.max(0, (now - curDate)/(1000*60*60*24*30));
- due = Math.round(curBal * c.rate / 100 * months);
- // For simplicity in list, use total due - total paid
- return due - totalInterestPaid(c);
+ let now=new Date(); let start=new Date(c.date);
+ let months=Math.max(0,(now-start)/(1000*60*60*24*30));
+ let due=Math.round(remainingPrincipal(c) * c.rate / 100 * months + (c.given - remainingPrincipal(c)) * c.rate / 100 * 0);
+ // Simplified: due on current remaining for elapsed months since last interest payment
+ let lastInterestDate = c.interestPaid.length ? new Date(c.interestPaid[c.interestPaid.length-1].date) : new Date(c.date);
+ let months2=Math.max(0,(now-lastInterestDate)/(1000*60*60*24*30));
+ let due2=Math.round(remainingPrincipal(c) * c.rate / 100 * months2);
+ // If advance paid, pending can be negative: we use total due since start minus total paid approx
+ let totalDueApprox = Math.round(c.given * c.rate / 100 * months);
+ return totalDueApprox - totalInterestPaid(c);
 }
 function addPrincipal(id){
- let amt=+prompt('Principal Received Amount? Ex: 5000')||0; if(!amt) return;
+ let amt=+prompt('Principal Received Amount?')||0; if(!amt) return;
  let c=data.find(x=>x.id==id);
- c.principalPaid.push({date:new Date().toISOString().slice(0,10), amount:amt});
- save();
+ c.principalPaid.push({date:new Date().toISOString().slice(0,10), amount:amt}); save();
 }
 function addInterest(id){
- let amt=+prompt('Interest Received Amount? Ex: 500')||0; if(!amt) return;
+ let amt=+prompt('Interest Received Amount?')||0; if(!amt) return;
  let c=data.find(x=>x.id==id);
- c.interestPaid.push({date:new Date().toISOString().slice(0,10), amount:amt});
- save();
+ c.interestPaid.push({date:new Date().toISOString().slice(0,10), amount:amt}); save();
 }
 function editClient(id){
  let c=data.find(x=>x.id==id);
@@ -93,56 +100,103 @@ function editClient(id){
  save();
 }
 function delClient(id){ if(confirm('Delete this account?')){ data=data.filter(x=>x.id!=id); save(); } }
-function closeAccount(id){
- if(confirm('Mark this account as Closed?')){
-  let c=data.find(x=>x.id==id); c.closed=true; save();
- }
-}
-function generatePDF(c, isAuto=false, label=''){
+function closeAccount(id){ if(confirm('Mark this account as Closed?')){ let c=data.find(x=>x.id==id); c.closed=true; save(); } }
+
+function buildPDF(c, label){
  const { jsPDF } = window.jspdf;
  const doc = new jsPDF();
- let y=15;
- doc.setFontSize(18); doc.text('Interest Ledger', 15, y); y+=8;
- doc.setFontSize(11); doc.text('Client Statement', 15, y); y+=10;
- doc.text(`Name: ${c.name}`, 15, y); y+=7;
- doc.text(`Mobile: ${c.phone||'-'}`, 15, y); y+=7;
- doc.text(`Loan Date: ${c.date}`, 15, y); y+=7;
- doc.text(`Given Amount: Rs. ${c.given}`, 15, y); y+=7;
- doc.text(`Interest Rate: ${c.rate}% Monthly`, 15, y); y+=7;
- doc.text(`Remaining Principal: Rs. ${remainingPrincipal(c)}`, 15, y); y+=7;
- doc.text(`Pending Interest: Rs. ${pendingInterest(c)}`, 15, y); y+=7;
- doc.text(`Total Principal Received: Rs. ${totalPrincipalPaid(c)}`, 15, y); y+=7;
- doc.text(`Total Interest Received: Rs. ${totalInterestPaid(c)}`, 15, y); y+=10;
- if(c.closed || label==='Closed'){ doc.setFontSize(14); doc.text('ACCOUNT CLOSED', 15, y); y+=10; }
- if(isAuto){ doc.text(`Monthly Statement - ${new Date().toLocaleDateString('en-IN',{month:'long',year:'numeric'})}`, 15, y); y+=10; }
- doc.setFontSize(10);
- doc.text('Principal Payments:', 15, y); y+=6;
- c.principalPaid.forEach(p=>{ doc.text(`${p.date} - Rs. ${p.amount}`, 20, y); y+=6; });
- y+=4; doc.text('Interest Payments:', 15, y); y+=6;
- c.interestPaid.forEach(p=>{ doc.text(`${p.date} - Rs. ${p.amount}`, 20, y); y+=6; });
- doc.save(`${c.name}-${label||'Statement'}-${new Date().toISOString().slice(0,10)}.pdf`);
- // Save PDF record
- let pdfName = `${label||'Statement'} - ${new Date().toISOString().slice(0,10)}`;
- c.pdfs.push({name:pdfName, date:new Date().toISOString().slice(0,10)});
+ doc.setFontSize(20); doc.setFont(undefined,'bold'); doc.text('INTEREST LEDGER', 14, 16);
+ doc.setFontSize(11); doc.setFont(undefined,'normal'); doc.text('Client Statement', 14, 23);
+ doc.setDrawColor(0); doc.setLineWidth(0.5); doc.line(14,27,196,27);
+ // Client Details Table with Border
+ doc.autoTable({
+  startY:30,
+  head:[['Field','Details']],
+  body:[
+   ['Name', c.name],
+   ['Mobile', c.phone||'-'],
+   ['Loan Date', c.date],
+   ['Given Amount', 'Rs. '+c.given],
+   ['Interest Rate', c.rate+'% Monthly'],
+   ['Status', c.closed ? 'ACCOUNT CLOSED' : 'Active']
+  ],
+  theme:'grid',
+  headStyles:{fillColor:[17,17,17], textColor:255, fontStyle:'bold'},
+  styles:{fontSize:11, cellPadding:3},
+  columnStyles:{0:{fontStyle:'bold', cellWidth:50}}
+ });
+ let after = doc.lastAutoTable.finalY + 6;
+ doc.setFontSize(12); doc.setFont(undefined,'bold'); doc.text('Summary', 14, after);
+ doc.autoTable({
+  startY:after+2,
+  head:[['Item','Amount']],
+  body:[
+   ['Remaining Principal','Rs. '+remainingPrincipal(c)],
+   ['Total Principal Received','Rs. '+totalPrincipalPaid(c)],
+   ['Total Interest Received','Rs. '+totalInterestPaid(c)],
+   ['Pending Interest','Rs. '+pendingInterest(c)],
+   ['Total To Receive','Rs. '+(remainingPrincipal(c)+Math.max(0,pendingInterest(c)))]
+  ],
+  theme:'grid',
+  headStyles:{fillColor:[11,94,215], textColor:255},
+  styles:{fontSize:11, cellPadding:3}
+ });
+ let after2 = doc.lastAutoTable.finalY + 6;
+ doc.setFontSize(12); doc.setFont(undefined,'bold'); doc.text('Payment History', 14, after2);
+ let rows=[];
+ c.principalPaid.forEach(p=>rows.push([p.date,'Principal Received','Rs. '+p.amount]));
+ c.interestPaid.forEach(p=>rows.push([p.date,'Interest Received','Rs. '+p.amount]));
+ rows.sort((a,b)=>new Date(a[0])-new Date(b[0]));
+ doc.autoTable({
+  startY:after2+2,
+  head:[['Date','Type','Amount']],
+  body: rows.length?rows:[['-','No Payments Yet','-']],
+  theme:'grid',
+  headStyles:{fillColor:[17,17,17], textColor:255, fontStyle:'bold'},
+  styles:{fontSize:11, cellPadding:3}
+ });
+ let finalY = doc.lastAutoTable.finalY + 14;
+ doc.setFontSize(10); doc.text('Received By: ________________', 14, finalY);
+ doc.text('Client Sign: ________________', 120, finalY);
+ doc.setFontSize(9); doc.text('Generated on '+new Date().toLocaleDateString('en-IN'), 14, finalY+10);
+ doc.save(`${c.name}-${label}-${new Date().toISOString().slice(0,10)}.pdf`);
+}
+function generatePDFById(id, label){
+ let c=data.find(x=>x.id==id);
+ buildPDF(c, label);
+ c.pdfs.push({name:`${label} - ${new Date().toISOString().slice(0,10)}`, date:new Date().toISOString().slice(0,10)});
  save();
 }
-function deletePDF(clientId, idx){
- if(confirm('Delete this PDF record?')){
-  let c=data.find(x=>x.id==clientId); c.pdfs.splice(idx,1); save();
- }
+function deletePDF(cid, idx){ if(confirm('Delete this PDF record?')){ let c=data.find(x=>x.id==cid); c.pdfs.splice(idx,1); save(); } }
+function viewStatement(id){
+ currentStatementId=id;
+ let c=data.find(x=>x.id==id);
+ document.getElementById('stTitle').innerText = c.name + ' - Statement';
+ let rows='';
+ let all=[...c.principalPaid.map(p=>({date:p.date,type:'Principal Received',amt:p.amount})), ...c.interestPaid.map(p=>({date:p.date,type:'Interest Received',amt:p.amount}))].sort((a,b)=>new Date(a.date)-new Date(b.date));
+ all.forEach(r=>{ rows+=`<tr><td>${r.date}</td><td>${r.type}</td><td>Rs. ${r.amt}</td></tr>`; });
+ document.getElementById('stBody').innerHTML = `
+  <div class="info-row"><span>Given Amount</span><b>Rs. ${c.given}</b></div>
+  <div class="info-row"><span>Rate</span><b>${c.rate}% Monthly</b></div>
+  <div class="info-row"><span>Remaining Principal</span><b>Rs. ${remainingPrincipal(c)}</b></div>
+  <div class="info-row"><span>Pending Interest</span><b>Rs. ${pendingInterest(c)}</b></div>
+  <div class="info-row"><span>Loan Date</span><b>${c.date}</b></div>
+  <h4>Payments</h4>
+  <table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows||'<tr><td colspan=3>No payments yet</td></tr>'}</table>
+  <div class="flex" style="margin-top:12px"><button class="grey" style="width:100%" onclick="generatePDFById(${c.id},'Statement')">Generate PDF Now</button></div>
+ `;
+ document.getElementById('statementModal').style.display='block';
 }
+function closeStatement(){ document.getElementById('statementModal').style.display='none'; }
 function checkAutoPDF(){
- // Auto Monthly PDF: If 1 month passed from loan date and no PDF for this month
  let now=new Date();
  data.forEach(c=>{
   let loanDate=new Date(c.date);
-  let monthsPassed = (now.getFullYear()-loanDate.getFullYear())*12 + (now.getMonth()-loanDate.getMonth());
+  let monthsPassed=(now.getFullYear()-loanDate.getFullYear())*12+(now.getMonth()-loanDate.getMonth());
   if(monthsPassed>=1){
-   let monthLabel = now.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
-   let exists = c.pdfs.some(p=>p.name.includes(monthLabel));
-   if(!exists){
-    // Create auto entry without downloading, just list
-    c.pdfs.push({name:`Monthly Auto - ${monthLabel}`, date:now.toISOString().slice(0,10), auto:true});
+   let ml=now.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+   if(!c.pdfs.some(p=>p.name.includes(ml))){
+    c.pdfs.push({name:`Monthly Auto - ${ml}`, date:now.toISOString().slice(0,10), auto:true});
    }
   }
  });
@@ -152,26 +206,27 @@ function render(){
  checkAutoPDF();
  let h='';
  data.forEach(c=>{
-  let rem=remainingPrincipal(c);
-  let pend=pendingInterest(c);
+  let rem=remainingPrincipal(c); let pend=pendingInterest(c);
   let pendText = pend<0 ? `Pending Interest: Rs. ${pend} (Advance)` : `Pending Interest: Rs. ${pend}`;
-  let pdfHtml = c.pdfs.map((p,i)=>`<div class="pdf-item"><span>${p.name}</span><button class="red" onclick="deletePDF(${c.id},${i})">Delete</button></div>`).join('');
-  h+=`<div class="card"><b>${c.name}</b> ${c.closed?'<span style="color:green">[CLOSED]</span>':''} <small>${c.phone} | ${c.date}</small><br>
-  Given: Rs. ${c.given} | Rate: ${c.rate}% Monthly<br>
-  <b>Remaining Principal: Rs. ${rem}</b><br>
-  <b>${pendText}</b><br>
-  <small>Principal Received: Rs. ${totalPrincipalPaid(c)} | Interest Received: Rs. ${totalInterestPaid(c)}</small><br>
-  <div class="flex"><button class="green" onclick="addPrincipal(${c.id})">Principal Received</button>
-  <button class="blue" onclick="addInterest(${c.id})">Interest Received</button></div>
-  <div class="flex"><button onclick="editClient(${c.id})">Edit</button>
-  <button class="red" onclick="delClient(${c.id})">Delete</button>
-  <button class="orange" onclick="closeAccount(${c.id})">Close Account</button></div>
-  <div class="flex"><button class="grey" onclick="generatePDF(data.find(x=>x.id==${c.id}), false, 'Statement')">Generate PDF Now</button>
-  <button class="grey" onclick="generatePDF(data.find(x=>x.id==${c.id}), true, 'Monthly')">Monthly PDF</button></div>
-  <h4>PDFs</h4>${pdfHtml||'<small>No PDF yet</small>'}
-  </div>`;
+  let pdfHtml=c.pdfs.map((p,i)=>`<div class="pdf-item"><span>${p.name}</span><button class="red" style="padding:6px 10px;font-size:13px" onclick="deletePDF(${c.id},${i})">Delete</button></div>`).join('');
+  h+=`<div class="card">
+   <div class="client-head"><div class="client-name">${c.name}</div><span class="badge ${c.closed?'badge-closed':''}">${c.closed?'CLOSED':'ACTIVE'}</span></div>
+   <small>${c.phone||''} | Loan Date: ${c.date}</small>
+   <div style="margin-top:10px">
+    <div class="info-row"><span>Given Amount</span><b>Rs. ${c.given}</b></div>
+    <div class="info-row"><span>Rate</span><b>${c.rate}% Monthly</b></div>
+    <div class="info-row"><span>Remaining Principal</span><b>Rs. ${rem}</b></div>
+    <div class="info-row"><span>Pending Interest</span><b>${pend<0?pend+' (Advance)':pend}</b></div>
+    <div class="info-row"><span>Principal Received</span><span>Rs. ${totalPrincipalPaid(c)}</span></div>
+    <div class="info-row"><span>Interest Received</span><span>Rs. ${totalInterestPaid(c)}</span></div>
+   </div>
+   <div class="flex"><button class="green" onclick="addPrincipal(${c.id})">Principal Received</button><button class="blue" onclick="addInterest(${c.id})">Interest Received</button></div>
+   <div class="flex"><button class="light" onclick="viewStatement(${c.id})">View Statement</button><button class="grey" onclick="generatePDFById(${c.id},'Statement')">Generate PDF Now</button></div>
+   <div class="flex"><button onclick="editClient(${c.id})">Edit</button><button class="red" onclick="delClient(${c.id})">Delete</button><button class="orange" onclick="closeAccount(${c.id})">Close Account</button></div>
+   <h4 style="margin:12px 0 4px">PDFs</h4>${pdfHtml||'<small>No PDF yet</small>'}
+   </div>`;
  });
- document.getElementById('list').innerHTML = h || '<p style="text-align:center">No entry yet</p>';
+ document.getElementById('list').innerHTML=h||'<p style="text-align:center">No entry yet</p>';
  let hh='<table><tr><th>Date</th><th>Name</th><th>Type</th><th>Amount</th></tr>';
  data.forEach(c=>{
   c.principalPaid.forEach(p=>{ hh+=`<tr><td>${p.date}</td><td>${c.name}</td><td>Principal</td><td>Rs. ${p.amount}</td></tr>` });
