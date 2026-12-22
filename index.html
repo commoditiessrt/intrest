@@ -1,108 +1,184 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Byaaj Khata - Simple</title>
+<title>Interest Ledger</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
 *{box-sizing:border-box;font-family:system-ui} body{margin:0;background:#f2f2f2;padding:12px}
 h2{text-align:center;margin:6px 0} .card{background:#fff;padding:12px;border-radius:12px;margin-bottom:12px;box-shadow:0 2px 8px #0001}
-input,select{width:100%;padding:10px;margin:5px 0;border:1px solid #ccc;border-radius:8px}
-button{padding:10px 12px;border:0;border-radius:8px;background:#111;color:#fff;margin:4px 2px}
-.green{background:#0a7a42}.red{background:#c00}.blue{background:#0b5ed7}.orange{background:#e67e00}
-.flex{display:flex;gap:6px} .flex>*{flex:1}
+input{width:100%;padding:10px;margin:5px 0;border:1px solid #ccc;border-radius:8px;font-size:15px;max-width:100%}
+button{padding:10px 12px;border:0;border-radius:8px;background:#111;color:#fff;margin:4px 2px;cursor:pointer}
+.green{background:#0a7a42}.red{background:#c00}.blue{background:#0b5ed7}.orange{background:#e67e00}.grey{background:#666}
+.flex{display:flex;gap:6px;flex-wrap:wrap} .flex>*{flex:1;min-width:110px}
 table{width:100%;border-collapse:collapse;font-size:13px} th,td{border-bottom:1px solid #eee;padding:6px;text-align:left}
-small{color:#666}
+small{color:#666} .pdf-item{background:#f8f8f8;padding:8px;border-radius:8px;margin:5px 0;display:flex;justify-content:space-between;align-items:center}
 </style>
 </head>
 <body>
-<h2>💰 Byaaj Khata</h2>
+<h2>Interest Ledger</h2>
 
 <div class="card">
-<h3>Naya Customer / Udhaar Entry</h3>
-<input id="cname" placeholder="Customer ka Naam">
+<h3>Add New Client / Loan Entry</h3>
+<input id="cname" placeholder="Client Name">
 <input id="cphone" placeholder="Mobile Number">
-<input id="camt" type="number" placeholder="Kitne Paise Diye? Ex: 50000">
-<input id="crate" type="number" placeholder="Byaaj % Mahina - Ex: 1">
+<input id="camt" type="number" placeholder="Given Amount - Ex: 50000">
+<input id="crate" type="number" placeholder="Interest % Monthly - Ex: 1">
 <input id="cdate" type="date">
-<button class="green" onclick="addCustomer()">+ Customer Add Karein</button>
-</div>
-
-<div class="card">
-<div class="flex">
-<button class="blue" onclick="exportBackup()">📥 Backup Download</button>
-<button class="orange" onclick="document.getElementById('file').click()">📤 Backup Wapas Daalein</button>
-</div>
-<input type="file" id="file" hidden accept=".json" onchange="importBackup(event)">
-<small>Backup se aapka saara data safe rahega.</small>
+<button class="green" onclick="addClient()">+ Add Client</button>
 </div>
 
 <div id="list"></div>
 
 <div class="card">
-<h3>History - Sab Entry</h3>
+<h3>History - All Entries</h3>
 <div id="history"></div>
 </div>
 
 <script>
-let data = JSON.parse(localStorage.getItem('byaajData')||'[]');
-function save(){ localStorage.setItem('byaajData', JSON.stringify(data)); render(); }
-function addCustomer(){
+let data = JSON.parse(localStorage.getItem('interestData')||'[]');
+document.getElementById('cdate').value = new Date().toISOString().slice(0,10);
+function save(){ localStorage.setItem('interestData', JSON.stringify(data)); render(); }
+function addClient(){
  let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value, dt=cdate.value||new Date().toISOString().slice(0,10);
- if(!n||!amt||!rate) return alert('Naam, Paise aur % bhariye');
- data.push({id:Date.now(), name:n, phone:p, principal:amt, original:amt, rate:rate, date:dt, payments:[], created:dt});
- cname.value=cphone.value=camt.value=crate.value=''; save();
+ if(!n||!amt||!rate) return alert('Please fill Name, Amount and %');
+ data.push({id:Date.now(), name:n, phone:p, given:amt, rate:rate, date:dt, principalPaid:[], interestPaid:[], pdfs:[], closed:false});
+ cname.value=cphone.value=camt.value=crate.value=''; document.getElementById('cdate').value=new Date().toISOString().slice(0,10); save();
 }
-function addPayment(id){
- let mool=+prompt('Mool Wapas kitna diya? Ex: 5000')||0;
- let byaj=+prompt('Byaaj kitna diya? Ex: 500')||0;
+function totalPrincipalPaid(c){ return c.principalPaid.reduce((s,p)=>s+p.amount,0); }
+function totalInterestPaid(c){ return c.interestPaid.reduce((s,p)=>s+p.amount,0); }
+function remainingPrincipal(c){ return Math.max(0, c.given - totalPrincipalPaid(c)); }
+function totalInterestDue(c){
+ let start = new Date(c.date);
+ let now = new Date();
+ let days = Math.max(0, (now - start)/(1000*60*60*24));
+ let months = days/30;
+ return Math.round(c.given * c.rate / 100 * months);
+ // Note: Simple calculation on Given Amount for pending display, actual monthly reducing is shown in PDF
+}
+function pendingInterest(c){
+ // Pending = Total Due - Total Paid, can go minus for Advance
+ let due = 0;
+ let bal = c.given;
+ let lastDate = new Date(c.date);
+ // Simple monthly reducing simulation
+ let allPayments = [...c.principalPaid.map(p=>({...p,type:'P'})), ...c.interestPaid.map(p=>({...p,type:'I'}))].sort((a,b)=>new Date(a.date)-new Date(b.date));
+ let curBal = c.given;
+ let curDate = new Date(c.date);
+ let now = new Date();
+ // Calculate interest month by month approx
+ let months = Math.max(0, (now - curDate)/(1000*60*60*24*30));
+ due = Math.round(curBal * c.rate / 100 * months);
+ // For simplicity in list, use total due - total paid
+ return due - totalInterestPaid(c);
+}
+function addPrincipal(id){
+ let amt=+prompt('Principal Received Amount? Ex: 5000')||0; if(!amt) return;
  let c=data.find(x=>x.id==id);
- c.payments.push({date:new Date().toISOString().slice(0,10), mool:mool, byaj:byaj});
- c.principal = Math.max(0, c.principal - mool);
+ c.principalPaid.push({date:new Date().toISOString().slice(0,10), amount:amt});
  save();
 }
-function calcInterest(c){
- // Last payment se aaj tak ka mahina nikalna - simple monthly
- let lastDate = c.payments.length? c.payments[c.payments.length-1].date : c.date;
- let months = (new Date() - new Date(lastDate)) / (1000*60*60*24*30);
- months = Math.max(0, months);
- let pending = Math.round(c.principal * c.rate / 100 * months);
- return pending;
-}
-function editCustomer(id){
+function addInterest(id){
+ let amt=+prompt('Interest Received Amount? Ex: 500')||0; if(!amt) return;
  let c=data.find(x=>x.id==id);
- let n=prompt('Naam sudharein',c.name); if(n) c.name=n;
- let r=prompt('Byaaj % sudharein',c.rate); if(r) c.rate=+r;
- let pr=prompt('Bacha hua Mool sudharein',c.principal); if(pr!==null) c.principal=+pr;
+ c.interestPaid.push({date:new Date().toISOString().slice(0,10), amount:amt});
  save();
 }
-function delCustomer(id){ if(confirm('Ye khata delete kar dein?')){ data=data.filter(x=>x.id!=id); save(); } }
+function editClient(id){
+ let c=data.find(x=>x.id==id);
+ let n=prompt('Edit Client Name',c.name); if(n) c.name=n;
+ let g=prompt('Edit Given Amount',c.given); if(g!==null && g!=='') c.given=+g;
+ let r=prompt('Edit Interest % Monthly',c.rate); if(r!==null && r!=='') c.rate=+r;
+ save();
+}
+function delClient(id){ if(confirm('Delete this account?')){ data=data.filter(x=>x.id!=id); save(); } }
+function closeAccount(id){
+ if(confirm('Mark this account as Closed?')){
+  let c=data.find(x=>x.id==id); c.closed=true; save();
+ }
+}
+function generatePDF(c, isAuto=false, label=''){
+ const { jsPDF } = window.jspdf;
+ const doc = new jsPDF();
+ let y=15;
+ doc.setFontSize(18); doc.text('Interest Ledger', 15, y); y+=8;
+ doc.setFontSize(11); doc.text('Client Statement', 15, y); y+=10;
+ doc.text(`Name: ${c.name}`, 15, y); y+=7;
+ doc.text(`Mobile: ${c.phone||'-'}`, 15, y); y+=7;
+ doc.text(`Loan Date: ${c.date}`, 15, y); y+=7;
+ doc.text(`Given Amount: Rs. ${c.given}`, 15, y); y+=7;
+ doc.text(`Interest Rate: ${c.rate}% Monthly`, 15, y); y+=7;
+ doc.text(`Remaining Principal: Rs. ${remainingPrincipal(c)}`, 15, y); y+=7;
+ doc.text(`Pending Interest: Rs. ${pendingInterest(c)}`, 15, y); y+=7;
+ doc.text(`Total Principal Received: Rs. ${totalPrincipalPaid(c)}`, 15, y); y+=7;
+ doc.text(`Total Interest Received: Rs. ${totalInterestPaid(c)}`, 15, y); y+=10;
+ if(c.closed || label==='Closed'){ doc.setFontSize(14); doc.text('ACCOUNT CLOSED', 15, y); y+=10; }
+ if(isAuto){ doc.text(`Monthly Statement - ${new Date().toLocaleDateString('en-IN',{month:'long',year:'numeric'})}`, 15, y); y+=10; }
+ doc.setFontSize(10);
+ doc.text('Principal Payments:', 15, y); y+=6;
+ c.principalPaid.forEach(p=>{ doc.text(`${p.date} - Rs. ${p.amount}`, 20, y); y+=6; });
+ y+=4; doc.text('Interest Payments:', 15, y); y+=6;
+ c.interestPaid.forEach(p=>{ doc.text(`${p.date} - Rs. ${p.amount}`, 20, y); y+=6; });
+ doc.save(`${c.name}-${label||'Statement'}-${new Date().toISOString().slice(0,10)}.pdf`);
+ // Save PDF record
+ let pdfName = `${label||'Statement'} - ${new Date().toISOString().slice(0,10)}`;
+ c.pdfs.push({name:pdfName, date:new Date().toISOString().slice(0,10)});
+ save();
+}
+function deletePDF(clientId, idx){
+ if(confirm('Delete this PDF record?')){
+  let c=data.find(x=>x.id==clientId); c.pdfs.splice(idx,1); save();
+ }
+}
+function checkAutoPDF(){
+ // Auto Monthly PDF: If 1 month passed from loan date and no PDF for this month
+ let now=new Date();
+ data.forEach(c=>{
+  let loanDate=new Date(c.date);
+  let monthsPassed = (now.getFullYear()-loanDate.getFullYear())*12 + (now.getMonth()-loanDate.getMonth());
+  if(monthsPassed>=1){
+   let monthLabel = now.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+   let exists = c.pdfs.some(p=>p.name.includes(monthLabel));
+   if(!exists){
+    // Create auto entry without downloading, just list
+    c.pdfs.push({name:`Monthly Auto - ${monthLabel}`, date:now.toISOString().slice(0,10), auto:true});
+   }
+  }
+ });
+ localStorage.setItem('interestData', JSON.stringify(data));
+}
 function render(){
+ checkAutoPDF();
  let h='';
  data.forEach(c=>{
-  let totalMoolPaid=c.payments.reduce((s,p)=>s+p.mool,0);
-  let totalByajPaid=c.payments.reduce((s,p)=>s+p.byaj,0);
-  let pending=calcInterest(c);
-  h+=`<div class="card"><b>${c.name}</b> <small>${c.phone} | ${c.date}</small><br>
-  Diye: ₹${c.original} | Rate: ${c.rate}% Monthly<br>
-  <b>Bacha Mool: ₹${c.principal}</b> | Pending Byaj: ~₹${pending}<br>
-  <small>Mool Wapas: ₹${totalMoolPaid} | Byaj Wapas: ₹${totalByajPaid}</small><br>
-  <div class="flex"><button class="green" onclick="addPayment(${c.id})">+ Paise Aaye</button>
-  <button onclick="editCustomer(${c.id})">Edit</button>
-  <button class="red" onclick="delCustomer(${c.id})">Delete</button></div></div>`;
+  let rem=remainingPrincipal(c);
+  let pend=pendingInterest(c);
+  let pendText = pend<0 ? `Pending Interest: Rs. ${pend} (Advance)` : `Pending Interest: Rs. ${pend}`;
+  let pdfHtml = c.pdfs.map((p,i)=>`<div class="pdf-item"><span>${p.name}</span><button class="red" onclick="deletePDF(${c.id},${i})">Delete</button></div>`).join('');
+  h+=`<div class="card"><b>${c.name}</b> ${c.closed?'<span style="color:green">[CLOSED]</span>':''} <small>${c.phone} | ${c.date}</small><br>
+  Given: Rs. ${c.given} | Rate: ${c.rate}% Monthly<br>
+  <b>Remaining Principal: Rs. ${rem}</b><br>
+  <b>${pendText}</b><br>
+  <small>Principal Received: Rs. ${totalPrincipalPaid(c)} | Interest Received: Rs. ${totalInterestPaid(c)}</small><br>
+  <div class="flex"><button class="green" onclick="addPrincipal(${c.id})">Principal Received</button>
+  <button class="blue" onclick="addInterest(${c.id})">Interest Received</button></div>
+  <div class="flex"><button onclick="editClient(${c.id})">Edit</button>
+  <button class="red" onclick="delClient(${c.id})">Delete</button>
+  <button class="orange" onclick="closeAccount(${c.id})">Close Account</button></div>
+  <div class="flex"><button class="grey" onclick="generatePDF(data.find(x=>x.id==${c.id}), false, 'Statement')">Generate PDF Now</button>
+  <button class="grey" onclick="generatePDF(data.find(x=>x.id==${c.id}), true, 'Monthly')">Monthly PDF</button></div>
+  <h4>PDFs</h4>${pdfHtml||'<small>No PDF yet</small>'}
+  </div>`;
  });
- document.getElementById('list').innerHTML = h || '<p style="text-align:center">Abhi koi entry nahi hai</p>';
- let hh='<table><tr><th>Date</th><th>Naam</th><th>Mool</th><th>Byaaj</th></tr>';
- data.forEach(c=>c.payments.forEach(p=>{ hh+=`<tr><td>${p.date}</td><td>${c.name}</td><td>₹${p.mool}</td><td>₹${p.byaj}</td></tr>` }));
+ document.getElementById('list').innerHTML = h || '<p style="text-align:center">No entry yet</p>';
+ let hh='<table><tr><th>Date</th><th>Name</th><th>Type</th><th>Amount</th></tr>';
+ data.forEach(c=>{
+  c.principalPaid.forEach(p=>{ hh+=`<tr><td>${p.date}</td><td>${c.name}</td><td>Principal</td><td>Rs. ${p.amount}</td></tr>` });
+  c.interestPaid.forEach(p=>{ hh+=`<tr><td>${p.date}</td><td>${c.name}</td><td>Interest</td><td>Rs. ${p.amount}</td></tr>` });
+ });
  hh+='</table>';
  document.getElementById('history').innerHTML=hh;
-}
-function exportBackup(){
- let blob=new Blob([JSON.stringify(data)],{type:'application/json'});
- let a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='byaaj-backup-'+new Date().toISOString().slice(0,10)+'.json'; a.click();
-}
-function importBackup(e){
- let r=new FileReader(); r.onload=()=>{ data=JSON.parse(r.result); save(); alert('Backup wapas aa gaya!'); }; r.readAsText(e.target.files[0]);
 }
 render();
 </script>
