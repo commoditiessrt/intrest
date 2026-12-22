@@ -8,10 +8,12 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
 *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent}
+html,body{overflow-x:hidden;width:100%}
 body{margin:0;background:#eef1f4;padding:12px;padding-bottom:30px}
 h2{text-align:center;margin:8px 0 14px;font-size:22px}
-.card{background:#fff;padding:14px;border-radius:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.06);border:1px solid #e8e8e8;overflow:hidden}
-input{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;font-size:16px;background:#fafafa;max-width:100%;display:block}
+.card{background:#fff;padding:14px;border-radius:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.06);border:1px solid #e8e8e8;overflow:hidden;width:100%;max-width:100%}
+input{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;font-size:16px;background:#fafafa;max-width:100%;display:block;min-width:0}
+input[type="date"]{width:100% !important;max-width:100% !important;min-width:0 !important;-webkit-appearance:none;appearance:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 input:focus{outline:none;border-color:#111;background:#fff}
 button{padding:11px 12px;border:0;border-radius:10px;background:#111;color:#fff;margin:4px 2px;cursor:pointer;font-size:15px;font-weight:600}
 .green{background:#0a7a42}.red{background:#e11d48}.blue{background:#0b5ed7}.orange{background:#e67e00}.grey{background:#475569}.light{background:#f1f5f9;color:#111}
@@ -19,14 +21,17 @@ button{padding:11px 12px;border:0;border-radius:10px;background:#111;color:#fff;
 table{width:100%;border-collapse:collapse;font-size:14px} th,td{border-bottom:1px solid #eee;padding:8px 4px;text-align:left}
 small{color:#64748b}
 .client-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
-.client-name{font-size:19px;font-weight:800}
-.badge{font-size:12px;padding:4px 8px;border-radius:20px;background:#dcfce7;color:#166534;font-weight:700}
+.client-name{font-size:19px;font-weight:800;word-break:break-word}
+.badge{font-size:12px;padding:4px 8px;border-radius:20px;background:#dcfce7;color:#166534;font-weight:700;white-space:nowrap}
 .badge-closed{background:#fee2e2;color:#991b1b}
-.info-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed #eee;font-size:15px}
-.info-row b{font-size:15px}
-.pdf-item{background:#f8fafc;padding:9px 10px;border-radius:10px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;border:1px solid #e2e8f0}
+.info-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed #eee;font-size:15px;gap:8px}
+.info-row b{font-size:15px;text-align:right}
+.pdf-item{background:#f8fafc;padding:9px 10px;border-radius:10px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;border:1px solid #e2e8f0;gap:8px;flex-wrap:wrap}
+.pdf-item span{flex:1;min-width:140px;font-size:14px;word-break:break-word}
+.pdf-btns{display:flex;gap:6px}
+.pdf-btns button{padding:7px 12px;font-size:13px;margin:0}
 .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99;padding:14px;overflow:auto}
-.modal-box{background:#fff;border-radius:16px;padding:16px;max-width:520px;margin:20px auto}
+.modal-box{background:#fff;border-radius:16px;padding:16px;max-width:520px;margin:20px auto;width:100%}
 </style>
 </head>
 <body>
@@ -58,7 +63,6 @@ small{color:#64748b}
 
 <script>
 let data = JSON.parse(localStorage.getItem('interestData')||'[]');
-let currentStatementId = null;
 document.getElementById('cdate').value = new Date().toISOString().slice(0,10);
 function save(){ localStorage.setItem('interestData', JSON.stringify(data)); render(); }
 function addClient(){
@@ -73,12 +77,6 @@ function remainingPrincipal(c){ return Math.max(0, c.given - totalPrincipalPaid(
 function pendingInterest(c){
  let now=new Date(); let start=new Date(c.date);
  let months=Math.max(0,(now-start)/(1000*60*60*24*30));
- let due=Math.round(remainingPrincipal(c) * c.rate / 100 * months + (c.given - remainingPrincipal(c)) * c.rate / 100 * 0);
- // Simplified: due on current remaining for elapsed months since last interest payment
- let lastInterestDate = c.interestPaid.length ? new Date(c.interestPaid[c.interestPaid.length-1].date) : new Date(c.date);
- let months2=Math.max(0,(now-lastInterestDate)/(1000*60*60*24*30));
- let due2=Math.round(remainingPrincipal(c) * c.rate / 100 * months2);
- // If advance paid, pending can be negative: we use total due since start minus total paid approx
  let totalDueApprox = Math.round(c.given * c.rate / 100 * months);
  return totalDueApprox - totalInterestPaid(c);
 }
@@ -101,14 +99,12 @@ function editClient(id){
 }
 function delClient(id){ if(confirm('Delete this account?')){ data=data.filter(x=>x.id!=id); save(); } }
 function closeAccount(id){ if(confirm('Mark this account as Closed?')){ let c=data.find(x=>x.id==id); c.closed=true; save(); } }
-
 function buildPDF(c, label){
  const { jsPDF } = window.jspdf;
  const doc = new jsPDF();
  doc.setFontSize(20); doc.setFont(undefined,'bold'); doc.text('INTEREST LEDGER', 14, 16);
  doc.setFontSize(11); doc.setFont(undefined,'normal'); doc.text('Client Statement', 14, 23);
  doc.setDrawColor(0); doc.setLineWidth(0.5); doc.line(14,27,196,27);
- // Client Details Table with Border
  doc.autoTable({
   startY:30,
   head:[['Field','Details']],
@@ -168,10 +164,15 @@ function generatePDFById(id, label){
  save();
 }
 function deletePDF(cid, idx){ if(confirm('Delete this PDF record?')){ let c=data.find(x=>x.id==cid); c.pdfs.splice(idx,1); save(); } }
-function viewStatement(id){
- currentStatementId=id;
+function viewPDF(cid, idx){
+ let c=data.find(x=>x.id==cid);
+ let p=c.pdfs[idx];
+ // Open statement view for that PDF record
+ viewStatement(cid, p ? p.name : 'Statement');
+}
+function viewStatement(id, pdfName){
  let c=data.find(x=>x.id==id);
- document.getElementById('stTitle').innerText = c.name + ' - Statement';
+ document.getElementById('stTitle').innerText = c.name + ' - Statement' + (pdfName ? ' ('+pdfName+')' : '');
  let rows='';
  let all=[...c.principalPaid.map(p=>({date:p.date,type:'Principal Received',amt:p.amount})), ...c.interestPaid.map(p=>({date:p.date,type:'Interest Received',amt:p.amount}))].sort((a,b)=>new Date(a.date)-new Date(b.date));
  all.forEach(r=>{ rows+=`<tr><td>${r.date}</td><td>${r.type}</td><td>Rs. ${r.amt}</td></tr>`; });
@@ -207,8 +208,7 @@ function render(){
  let h='';
  data.forEach(c=>{
   let rem=remainingPrincipal(c); let pend=pendingInterest(c);
-  let pendText = pend<0 ? `Pending Interest: Rs. ${pend} (Advance)` : `Pending Interest: Rs. ${pend}`;
-  let pdfHtml=c.pdfs.map((p,i)=>`<div class="pdf-item"><span>${p.name}</span><button class="red" style="padding:6px 10px;font-size:13px" onclick="deletePDF(${c.id},${i})">Delete</button></div>`).join('');
+  let pdfHtml=c.pdfs.map((p,i)=>`<div class="pdf-item"><span>${p.name}</span><div class="pdf-btns"><button class="blue" onclick="viewPDF(${c.id},${i})">View</button><button class="red" onclick="deletePDF(${c.id},${i})">Delete</button></div></div>`).join('');
   h+=`<div class="card">
    <div class="client-head"><div class="client-name">${c.name}</div><span class="badge ${c.closed?'badge-closed':''}">${c.closed?'CLOSED':'ACTIVE'}</span></div>
    <small>${c.phone||''} | Loan Date: ${c.date}</small>
