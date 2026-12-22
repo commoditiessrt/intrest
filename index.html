@@ -12,6 +12,11 @@ html,body{overflow-x:hidden;width:100%}
 body{margin:0;background:#eef1f4;padding:12px;padding-bottom:30px}
 h2{text-align:center;margin:8px 0 14px;font-size:22px}
 .card{background:#fff;padding:14px;border-radius:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.06);border:1px solid #e8e8e8;overflow:hidden;width:100%;max-width:100%}
+.due-card{background:#fff1f2;border:2px solid #e11d48}
+.due-title{color:#be123c;font-size:18px;font-weight:800;margin:0 0 8px}
+.due-item{background:#fff;padding:10px 12px;border-radius:12px;margin:8px 0;display:flex;justify-content:space-between;align-items:center;border:1px solid #fecdd3;gap:8px;flex-wrap:wrap}
+.due-item b{font-size:16px}
+.due-item span{font-size:13px;color:#64748b}
 input{width:100%;padding:12px;margin:6px 0;border:1px solid #ddd;border-radius:10px;font-size:16px;background:#fafafa;max-width:100%;display:block;min-width:0}
 input[type="date"]{width:100% !important;max-width:100% !important;min-width:0 !important;-webkit-appearance:none;appearance:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 input:focus{outline:none;border-color:#111;background:#fff}
@@ -24,6 +29,7 @@ small{color:#64748b}
 .client-name{font-size:19px;font-weight:800;word-break:break-word}
 .badge{font-size:12px;padding:4px 8px;border-radius:20px;background:#dcfce7;color:#166534;font-weight:700;white-space:nowrap}
 .badge-closed{background:#fee2e2;color:#991b1b}
+.badge-due{background:#fee2e2;color:#991b1b}
 .info-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed #eee;font-size:15px;gap:8px}
 .info-row b{font-size:15px;text-align:right}
 .pdf-item{background:#f8fafc;padding:9px 10px;border-radius:10px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;border:1px solid #e2e8f0;gap:8px;flex-wrap:wrap}
@@ -36,6 +42,8 @@ small{color:#64748b}
 </head>
 <body>
 <h2>Interest Ledger</h2>
+
+<div id="dueBox"></div>
 
 <div class="card">
 <h3 style="margin:0 0 8px">Add New Client</h3>
@@ -79,6 +87,18 @@ function pendingInterest(c){
  let months=Math.max(0,(now-start)/(1000*60*60*24*30));
  let totalDueApprox = Math.round(c.given * c.rate / 100 * months);
  return totalDueApprox - totalInterestPaid(c);
+}
+function isDue(c){
+ if(c.closed) return false;
+ let pend = pendingInterest(c);
+ if(pend <= 0) return false;
+ let now=new Date(); let start=new Date(c.date);
+ let days = (now - start)/(1000*60*60*24);
+ // 30 days complete and interest still pending = Due, stays on top till interest entry
+ if(days < 30) return false;
+ // If last interest payment was recent, check if new month completed after that payment
+ // Simple rule: pending > 0 and 30 days passed from loan date = Due
+ return true;
 }
 function addPrincipal(id){
  let amt=+prompt('Principal Received Amount?')||0; if(!amt) return;
@@ -167,7 +187,6 @@ function deletePDF(cid, idx){ if(confirm('Delete this PDF record?')){ let c=data
 function viewPDF(cid, idx){
  let c=data.find(x=>x.id==cid);
  let p=c.pdfs[idx];
- // Open statement view for that PDF record
  viewStatement(cid, p ? p.name : 'Statement');
 }
 function viewStatement(id, pdfName){
@@ -203,14 +222,54 @@ function checkAutoPDF(){
  });
  localStorage.setItem('interestData', JSON.stringify(data));
 }
+function sendDueNotifications(dueList){
+ if(!('Notification' in window)) return;
+ if(Notification.permission === 'default'){
+   Notification.requestPermission().then(p=>{
+     if(p==='granted') showNotifications(dueList);
+   });
+ } else if(Notification.permission === 'granted'){
+   showNotifications(dueList);
+ }
+}
+function showNotifications(dueList){
+ let today = new Date().toISOString().slice(0,10);
+ let lastNotified = localStorage.getItem('lastDueNotifyDate');
+ if(lastNotified === today) return;
+ if(dueList.length===0) return;
+ dueList.forEach(c=>{
+   let pend = pendingInterest(c);
+   try{ new Notification(c.name + ' - Interest Due Rs. ' + pend, { body: 'Interest Due - Rs. ' + pend + ' | Loan Date: ' + c.date, tag: 'due-'+c.id }); }catch(e){}
+ });
+ localStorage.setItem('lastDueNotifyDate', today);
+}
 function render(){
  checkAutoPDF();
+ // Due list - stays on top till interest entry
+ let dueList = data.filter(c=>isDue(c));
+ let dueHtml = '';
+ if(dueList.length>0){
+   dueHtml = `<div class="card due-card"><p class="due-title">Interest Due Today - ${dueList.length} Client</p>`;
+   dueList.forEach(c=>{
+     let pend = pendingInterest(c);
+     dueHtml += `<div class="due-item"><div><b>${c.name}</b><br><span>Loan: ${c.date} | Rate: ${c.rate}%</span></div><div style="text-align:right"><b style="color:#be123c">Rs. ${pend}</b><br><button class="green" style="padding:8px 12px;font-size:13px;margin:4px 0 0" onclick="addInterest(${c.id})">Interest Received</button></div></div>`;
+   });
+   dueHtml += `<small>Ye list tab tak upar rahegi jab tak Interest Received ki entry nahi kar dete.</small></div>`;
+ }
+ document.getElementById('dueBox').innerHTML = dueHtml;
+ // Sort: Due clients first, then others
+ let sorted = [...data].sort((a,b)=>{
+   let da = isDue(a)?0:1, db = isDue(b)?0:1;
+   if(da!==db) return da-db;
+   return b.id - a.id;
+ });
  let h='';
- data.forEach(c=>{
+ sorted.forEach(c=>{
   let rem=remainingPrincipal(c); let pend=pendingInterest(c);
+  let dueBadge = isDue(c) ? `<span class="badge badge-due">DUE Rs. ${pend}</span>` : '';
   let pdfHtml=c.pdfs.map((p,i)=>`<div class="pdf-item"><span>${p.name}</span><div class="pdf-btns"><button class="blue" onclick="viewPDF(${c.id},${i})">View</button><button class="red" onclick="deletePDF(${c.id},${i})">Delete</button></div></div>`).join('');
-  h+=`<div class="card">
-   <div class="client-head"><div class="client-name">${c.name}</div><span class="badge ${c.closed?'badge-closed':''}">${c.closed?'CLOSED':'ACTIVE'}</span></div>
+  h+=`<div class="card" ${isDue(c)?'style="border:2px solid #e11d48"':''}>
+   <div class="client-head"><div class="client-name">${c.name}</div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="badge ${c.closed?'badge-closed':''}">${c.closed?'CLOSED':'ACTIVE'}</span>${dueBadge}</div></div>
    <small>${c.phone||''} | Loan Date: ${c.date}</small>
    <div style="margin-top:10px">
     <div class="info-row"><span>Given Amount</span><b>Rs. ${c.given}</b></div>
@@ -234,6 +293,7 @@ function render(){
  });
  hh+='</table>';
  document.getElementById('history').innerHTML=hh;
+ sendDueNotifications(dueList);
 }
 render();
 </script>
