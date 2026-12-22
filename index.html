@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Byaaj Khata - Simple</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui} body{margin:0;background:#f2f2f2;padding:12px}
+h2{text-align:center;margin:6px 0} .card{background:#fff;padding:12px;border-radius:12px;margin-bottom:12px;box-shadow:0 2px 8px #0001}
+input,select{width:100%;padding:10px;margin:5px 0;border:1px solid #ccc;border-radius:8px}
+button{padding:10px 12px;border:0;border-radius:8px;background:#111;color:#fff;margin:4px 2px}
+.green{background:#0a7a42}.red{background:#c00}.blue{background:#0b5ed7}.orange{background:#e67e00}
+.flex{display:flex;gap:6px} .flex>*{flex:1}
+table{width:100%;border-collapse:collapse;font-size:13px} th,td{border-bottom:1px solid #eee;padding:6px;text-align:left}
+small{color:#666}
+</style>
+</head>
+<body>
+<h2>💰 Byaaj Khata</h2>
+
+<div class="card">
+<h3>Naya Customer / Udhaar Entry</h3>
+<input id="cname" placeholder="Customer ka Naam">
+<input id="cphone" placeholder="Mobile Number">
+<input id="camt" type="number" placeholder="Kitne Paise Diye? Ex: 50000">
+<input id="crate" type="number" placeholder="Byaaj % Mahina - Ex: 1">
+<input id="cdate" type="date">
+<button class="green" onclick="addCustomer()">+ Customer Add Karein</button>
+</div>
+
+<div class="card">
+<div class="flex">
+<button class="blue" onclick="exportBackup()">📥 Backup Download</button>
+<button class="orange" onclick="document.getElementById('file').click()">📤 Backup Wapas Daalein</button>
+</div>
+<input type="file" id="file" hidden accept=".json" onchange="importBackup(event)">
+<small>Backup se aapka saara data safe rahega.</small>
+</div>
+
+<div id="list"></div>
+
+<div class="card">
+<h3>History - Sab Entry</h3>
+<div id="history"></div>
+</div>
+
+<script>
+let data = JSON.parse(localStorage.getItem('byaajData')||'[]');
+function save(){ localStorage.setItem('byaajData', JSON.stringify(data)); render(); }
+function addCustomer(){
+ let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value, dt=cdate.value||new Date().toISOString().slice(0,10);
+ if(!n||!amt||!rate) return alert('Naam, Paise aur % bhariye');
+ data.push({id:Date.now(), name:n, phone:p, principal:amt, original:amt, rate:rate, date:dt, payments:[], created:dt});
+ cname.value=cphone.value=camt.value=crate.value=''; save();
+}
+function addPayment(id){
+ let mool=+prompt('Mool Wapas kitna diya? Ex: 5000')||0;
+ let byaj=+prompt('Byaaj kitna diya? Ex: 500')||0;
+ let c=data.find(x=>x.id==id);
+ c.payments.push({date:new Date().toISOString().slice(0,10), mool:mool, byaj:byaj});
+ c.principal = Math.max(0, c.principal - mool);
+ save();
+}
+function calcInterest(c){
+ // Last payment se aaj tak ka mahina nikalna - simple monthly
+ let lastDate = c.payments.length? c.payments[c.payments.length-1].date : c.date;
+ let months = (new Date() - new Date(lastDate)) / (1000*60*60*24*30);
+ months = Math.max(0, months);
+ let pending = Math.round(c.principal * c.rate / 100 * months);
+ return pending;
+}
+function editCustomer(id){
+ let c=data.find(x=>x.id==id);
+ let n=prompt('Naam sudharein',c.name); if(n) c.name=n;
+ let r=prompt('Byaaj % sudharein',c.rate); if(r) c.rate=+r;
+ let pr=prompt('Bacha hua Mool sudharein',c.principal); if(pr!==null) c.principal=+pr;
+ save();
+}
+function delCustomer(id){ if(confirm('Ye khata delete kar dein?')){ data=data.filter(x=>x.id!=id); save(); } }
+function render(){
+ let h='';
+ data.forEach(c=>{
+  let totalMoolPaid=c.payments.reduce((s,p)=>s+p.mool,0);
+  let totalByajPaid=c.payments.reduce((s,p)=>s+p.byaj,0);
+  let pending=calcInterest(c);
+  h+=`<div class="card"><b>${c.name}</b> <small>${c.phone} | ${c.date}</small><br>
+  Diye: ₹${c.original} | Rate: ${c.rate}% Monthly<br>
+  <b>Bacha Mool: ₹${c.principal}</b> | Pending Byaj: ~₹${pending}<br>
+  <small>Mool Wapas: ₹${totalMoolPaid} | Byaj Wapas: ₹${totalByajPaid}</small><br>
+  <div class="flex"><button class="green" onclick="addPayment(${c.id})">+ Paise Aaye</button>
+  <button onclick="editCustomer(${c.id})">Edit</button>
+  <button class="red" onclick="delCustomer(${c.id})">Delete</button></div></div>`;
+ });
+ document.getElementById('list').innerHTML = h || '<p style="text-align:center">Abhi koi entry nahi hai</p>';
+ let hh='<table><tr><th>Date</th><th>Naam</th><th>Mool</th><th>Byaaj</th></tr>';
+ data.forEach(c=>c.payments.forEach(p=>{ hh+=`<tr><td>${p.date}</td><td>${c.name}</td><td>₹${p.mool}</td><td>₹${p.byaj}</td></tr>` }));
+ hh+='</table>';
+ document.getElementById('history').innerHTML=hh;
+}
+function exportBackup(){
+ let blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+ let a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='byaaj-backup-'+new Date().toISOString().slice(0,10)+'.json'; a.click();
+}
+function importBackup(e){
+ let r=new FileReader(); r.onload=()=>{ data=JSON.parse(r.result); save(); alert('Backup wapas aa gaya!'); }; r.readAsText(e.target.files[0]);
+}
+render();
+</script>
+</body>
+</html>
