@@ -49,7 +49,7 @@ small{color:#64748b}
 <input id="loginEmail" type="email" placeholder="Email ID">
 <input id="loginPass" type="password" placeholder="Password">
 <button class="green" style="width:100%" onclick="doLogin()">Login</button>
-<p id="loginError" style="color:#e11d48;font-size:14px"></p>
+<p id="loginError" style="color:#e11d48;font-size:13px;word-break:break-word"></p>
 <small>Only 1 user can login.</small>
 </div>
 </div>
@@ -97,10 +97,13 @@ const auth = getAuth(app);
 window.doLogin = async function(){
   let email = document.getElementById('loginEmail').value.trim();
   let pass = document.getElementById('loginPass').value;
-  document.getElementById('loginError').innerText = '';
+  document.getElementById('loginError').innerText = 'Checking...';
   try{
     await signInWithEmailAndPassword(auth, email, pass);
-  }catch(e){ document.getElementById('loginError').innerText = 'Wrong Email ya Password hai.'; }
+    document.getElementById('loginError').innerText = '';
+  }catch(e){
+    document.getElementById('loginError').innerText = e.code + ' : ' + e.message;
+  }
 }
 window.doLogout = async function(){ await signOut(auth); }
 onAuthStateChanged(auth, (user)=>{
