@@ -140,6 +140,15 @@ window.doLogin = async function(){
   catch(e){ document.getElementById('loginError').innerText = e.code + ' : ' + e.message; }
 }
 window.doLogout = async function(){ await signOut(auth); }
+function makeSlugBase(name){ let s = (name||'Client').replace(/[^a-zA-Z0-9]/g,''); if(!s) s='Client'; return s.charAt(0).toUpperCase()+s.slice(1); }
+function ensureSlug(c, all){
+  if(c.slug) return c.slug;
+  let base = makeSlugBase(c.name);
+  let slug = base; let n=2;
+  while(all.some(x=>x!==c && x.slug===slug)){ slug = base+n; n++; }
+  c.slug = slug; return slug;
+}
+window.makeSlugBase = makeSlugBase; window.ensureSlug = ensureSlug;
 function normalizeClient(c){
   if(c.loans && Array.isArray(c.loans)){ c.loans.forEach(l=>{ if(!l.remark) l.remark=''; if(!l.principalPaid) l.principalPaid=[]; if(!l.interestPaid) l.interestPaid=[]; if(!l.pdfs) l.pdfs=[]; }); return c; }
   let loan = { id: Date.now(), given: c.given||0, rate: c.rate||0, date: c.date||new Date().toISOString().slice(0,10), remark: c.remark||'', principalPaid: c.principalPaid||[], interestPaid: c.interestPaid||[], pdfs: c.pdfs||[] };
@@ -148,7 +157,14 @@ function normalizeClient(c){
 window.normalizeClient = normalizeClient;
 async function syncShared(){
   if(!currentUid) return;
-  try{ for(let c of data){ let pub = { name: c.name, phone: c.phone||'', closed: !!c.closed, loans: (c.loans||[]).map(l=>({ id:l.id, given:l.given, rate:l.rate, date:l.date, remark:l.remark||'', principalPaid:l.principalPaid||[], interestPaid:l.interestPaid||[] })) }; await setDoc(doc(db, "sharedClients", String(c.id)), pub); } }catch(e){ console.log(e); }
+  try{
+    for(let c of data){
+      let slug = ensureSlug(c, data);
+      let pub = { name: c.name, phone: c.phone||'', closed: !!c.closed, slug: slug, loans: (c.loans||[]).map(l=>({ id:l.id, given:l.given, rate:l.rate, date:l.date, remark:l.remark||'', principalPaid:l.principalPaid||[], interestPaid:l.interestPaid||[] })) };
+      await setDoc(doc(db, "sharedClients", String(slug)), pub);
+      await setDoc(doc(db, "sharedClients", String(c.id)), pub);
+    }
+  }catch(e){ console.log(e); }
 }
 window.syncShared = syncShared;
 async function loadFromCloud(uid){
@@ -156,10 +172,10 @@ async function loadFromCloud(uid){
     document.getElementById('syncStatus').innerText = 'Loading...';
     const dRef = doc(db, "ledgers", uid);
     const snap = await getDoc(dRef);
-    if(snap.exists()){ data = (snap.data().clients||[]).map(normalizeClient); localStorage.setItem('interestData', JSON.stringify(data)); }
-    else { let local = JSON.parse(localStorage.getItem('interestData')||'[]').map(normalizeClient); if(local.length>0){ data = local; await setDoc(dRef, { clients: data }); } else { data = []; } }
+    if(snap.exists()){ data = (snap.data().clients||[]).map(normalizeClient); data.forEach(c=>ensureSlug(c, data)); localStorage.setItem('interestData', JSON.stringify(data)); }
+    else { let local = JSON.parse(localStorage.getItem('interestData')||'[]').map(normalizeClient); local.forEach(c=>ensureSlug(c, local)); if(local.length>0){ data = local; await setDoc(dRef, { clients: data }); } else { data = []; } }
     document.getElementById('syncStatus').innerText = 'Cloud Connected';
-  }catch(e){ document.getElementById('syncStatus').innerText = 'Cloud Error: ' + e.message; data = JSON.parse(localStorage.getItem('interestData')||'[]').map(normalizeClient); }
+  }catch(e){ document.getElementById('syncStatus').innerText = 'Cloud Error: ' + e.message; data = JSON.parse(localStorage.getItem('interestData')||'[]').map(normalizeClient); data.forEach(c=>ensureSlug(c, data)); }
   render();
 }
 window.cloudSave = async function(){
@@ -250,7 +266,9 @@ function addClient(){
  if(!n||!amt) return alert('Please fill Name and Amount.');
  let loan = { id: Date.now(), given: amt, rate: rate, date: dt, remark: rem, principalPaid:[], interestPaid:[], pdfs:[] };
  let newId = Date.now();
- data.push({id:newId, name:n, phone:p, remark:'', closed:false, loans:[loan]});
+ let newClient = {id:newId, name:n, phone:p, remark:'', closed:false, loans:[loan]};
+ if(window.ensureSlug) window.ensureSlug(newClient, [...data, newClient]);
+ data.push(newClient);
  expandedId = newId;
  cname.value=cphone.value=camt.value=crate.value=cremark.value=''; document.getElementById('cdate').value=new Date().toISOString().slice(0,10); save();
 }
@@ -298,16 +316,18 @@ function editClient(id){
  let c=data.find(x=>x.id==id);
  let n=prompt('Edit Client Name',c.name); if(n) c.name=n;
  let ph=prompt('Edit Mobile Number',c.phone||''); if(ph!==null) c.phone=ph;
- let rem=prompt('Edit Remark',c.remark||''); if(rem!==null) c.remark=rem;
  save();
 }
 function delClient(id){ if(confirm('Delete this client?')){ data=data.filter(x=>x.id!=id); if(expandedId===id) expandedId=null; save(); } }
 function closeAccount(id){ if(confirm('Mark as Closed?')){ let c=data.find(x=>x.id==id); c.closed=true; save(); } }
 function shareLink(cid){
+ let c=data.find(x=>x.id==cid);
+ let slug = c.slug || (window.ensureSlug ? window.ensureSlug(c, data) : String(cid));
  let base = window.location.origin + window.location.pathname;
- let link = base + '?client=' + cid;
+ let link = base + '?client=' + encodeURIComponent(slug);
  if(navigator.clipboard){ navigator.clipboard.writeText(link).then(()=>alert('Link Copied:\n\n'+link)).catch(()=>prompt('Copy Link:', link)); }
  else { prompt('Copy Link:', link); }
+ save();
 }
 function buildPDFLoan(c, l){
  const { jsPDF } = window.jspdf; const doc = new jsPDF();
