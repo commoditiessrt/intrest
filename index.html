@@ -32,6 +32,7 @@ small{color:#64748b}
 .badge-due{background:#fee2e2;color:#991b1b}
 .info-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed #eee;font-size:15px;gap:8px}
 .info-row b{font-size:15px;text-align:right}
+.remark-box{background:#fffbeb;border:1px dashed #f59e0b;padding:8px 10px;border-radius:10px;font-size:14px;margin-top:8px;color:#92400e;word-break:break-word}
 .pdf-item{background:#f8fafc;padding:9px 10px;border-radius:10px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;border:1px solid #e2e8f0;gap:8px;flex-wrap:wrap}
 .pdf-item span{flex:1;min-width:140px;font-size:14px;word-break:break-word}
 .pdf-btns{display:flex;gap:6px}
@@ -50,10 +51,10 @@ small{color:#64748b}
 <input id="cname" placeholder="Client Name">
 <input id="cphone" placeholder="Mobile Number">
 <input id="camt" type="number" placeholder="Given Amount" inputmode="numeric">
-<input id="crate" type="number" placeholder="Interest % Monthly (Optional)" inputmode="decimal">
+<input id="crate" type="number" placeholder="Interest % Monthly" inputmode="decimal">
 <input id="cdate" type="date">
+<input id="cremark" placeholder="Remark (Only for you)">
 <button class="green" style="width:100%" onclick="addClient()">+ Add Client</button>
-<small>Interest % khali chhod sakte hain, baad me Edit se daal sakte hain.</small>
 </div>
 
 <div id="list"></div>
@@ -75,10 +76,10 @@ let data = JSON.parse(localStorage.getItem('interestData')||'[]');
 document.getElementById('cdate').value = new Date().toISOString().slice(0,10);
 function save(){ localStorage.setItem('interestData', JSON.stringify(data)); render(); }
 function addClient(){
- let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value||0, dt=cdate.value||new Date().toISOString().slice(0,10);
+ let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value||0, dt=cdate.value||new Date().toISOString().slice(0,10), rem=cremark.value.trim();
  if(!n||!amt) return alert('Please fill Name and Amount. Interest is Optional.');
- data.push({id:Date.now(), name:n, phone:p, given:amt, rate:rate, date:dt, principalPaid:[], interestPaid:[], pdfs:[], closed:false});
- cname.value=cphone.value=camt.value=crate.value=''; document.getElementById('cdate').value=new Date().toISOString().slice(0,10); save();
+ data.push({id:Date.now(), name:n, phone:p, given:amt, rate:rate, date:dt, remark:rem, principalPaid:[], interestPaid:[], pdfs:[], closed:false});
+ cname.value=cphone.value=camt.value=crate.value=cremark.value=''; document.getElementById('cdate').value=new Date().toISOString().slice(0,10); save();
 }
 function totalPrincipalPaid(c){ return c.principalPaid.reduce((s,p)=>s+p.amount,0); }
 function totalInterestPaid(c){ return c.interestPaid.reduce((s,p)=>s+p.amount,0); }
@@ -115,6 +116,7 @@ function editClient(id){
  let n=prompt('Edit Client Name',c.name); if(n) c.name=n;
  let g=prompt('Edit Given Amount',c.given); if(g!==null && g!=='') c.given=+g;
  let r=prompt('Edit Interest % Monthly (0 = No Interest)',c.rate); if(r!==null && r!=='') c.rate=+r||0;
+ let rem=prompt('Edit Remark (Only for you)',c.remark||''); if(rem!==null) c.remark=rem;
  save();
 }
 function delClient(id){ if(confirm('Delete this account?')){ data=data.filter(x=>x.id!=id); save(); } }
@@ -265,10 +267,12 @@ function render(){
  sorted.forEach(c=>{
   let rem=remainingPrincipal(c); let pend=pendingInterest(c);
   let dueBadge = isDue(c) ? `<span class="badge badge-due">DUE Rs. ${pend}</span>` : '';
+  let remarkHtml = c.remark ? `<div class="remark-box">Remark: ${c.remark}</div>` : '';
   let pdfHtml=c.pdfs.map((p,i)=>`<div class="pdf-item"><span>${p.name}</span><div class="pdf-btns"><button class="blue" onclick="viewPDF(${c.id},${i})">View</button><button class="red" onclick="deletePDF(${c.id},${i})">Delete</button></div></div>`).join('');
   h+=`<div class="card" ${isDue(c)?'style="border:2px solid #e11d48"':''}>
    <div class="client-head"><div class="client-name">${c.name}</div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="badge ${c.closed?'badge-closed':''}">${c.closed?'CLOSED':'ACTIVE'}</span>${dueBadge}</div></div>
    <small>${c.phone||''} | Loan Date: ${c.date}</small>
+   ${remarkHtml}
    <div style="margin-top:10px">
     <div class="info-row"><span>Given Amount</span><b>Rs. ${c.given}</b></div>
     <div class="info-row"><span>Rate</span><b>${c.rate ? c.rate+'% Monthly' : 'No Interest'}</b></div>
