@@ -50,9 +50,10 @@ small{color:#64748b}
 <input id="cname" placeholder="Client Name">
 <input id="cphone" placeholder="Mobile Number">
 <input id="camt" type="number" placeholder="Given Amount" inputmode="numeric">
-<input id="crate" type="number" placeholder="Interest % Monthly" inputmode="decimal">
+<input id="crate" type="number" placeholder="Interest % Monthly (Optional)" inputmode="decimal">
 <input id="cdate" type="date">
 <button class="green" style="width:100%" onclick="addClient()">+ Add Client</button>
+<small>Interest % khali chhod sakte hain, baad me Edit se daal sakte hain.</small>
 </div>
 
 <div id="list"></div>
@@ -74,8 +75,8 @@ let data = JSON.parse(localStorage.getItem('interestData')||'[]');
 document.getElementById('cdate').value = new Date().toISOString().slice(0,10);
 function save(){ localStorage.setItem('interestData', JSON.stringify(data)); render(); }
 function addClient(){
- let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value, dt=cdate.value||new Date().toISOString().slice(0,10);
- if(!n||!amt||!rate) return alert('Please fill Name, Amount and Interest %');
+ let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value||0, dt=cdate.value||new Date().toISOString().slice(0,10);
+ if(!n||!amt) return alert('Please fill Name and Amount. Interest is Optional.');
  data.push({id:Date.now(), name:n, phone:p, given:amt, rate:rate, date:dt, principalPaid:[], interestPaid:[], pdfs:[], closed:false});
  cname.value=cphone.value=camt.value=crate.value=''; document.getElementById('cdate').value=new Date().toISOString().slice(0,10); save();
 }
@@ -83,6 +84,7 @@ function totalPrincipalPaid(c){ return c.principalPaid.reduce((s,p)=>s+p.amount,
 function totalInterestPaid(c){ return c.interestPaid.reduce((s,p)=>s+p.amount,0); }
 function remainingPrincipal(c){ return Math.max(0, c.given - totalPrincipalPaid(c)); }
 function pendingInterest(c){
+ if(!c.rate) return 0;
  let now=new Date(); let start=new Date(c.date);
  let months=Math.max(0,(now-start)/(1000*60*60*24*30));
  let totalDueApprox = Math.round(c.given * c.rate / 100 * months);
@@ -90,14 +92,12 @@ function pendingInterest(c){
 }
 function isDue(c){
  if(c.closed) return false;
+ if(!c.rate) return false;
  let pend = pendingInterest(c);
  if(pend <= 0) return false;
  let now=new Date(); let start=new Date(c.date);
  let days = (now - start)/(1000*60*60*24);
- // 30 days complete and interest still pending = Due, stays on top till interest entry
  if(days < 30) return false;
- // If last interest payment was recent, check if new month completed after that payment
- // Simple rule: pending > 0 and 30 days passed from loan date = Due
  return true;
 }
 function addPrincipal(id){
@@ -114,7 +114,7 @@ function editClient(id){
  let c=data.find(x=>x.id==id);
  let n=prompt('Edit Client Name',c.name); if(n) c.name=n;
  let g=prompt('Edit Given Amount',c.given); if(g!==null && g!=='') c.given=+g;
- let r=prompt('Edit Interest % Monthly',c.rate); if(r!==null && r!=='') c.rate=+r;
+ let r=prompt('Edit Interest % Monthly (0 = No Interest)',c.rate); if(r!==null && r!=='') c.rate=+r||0;
  save();
 }
 function delClient(id){ if(confirm('Delete this account?')){ data=data.filter(x=>x.id!=id); save(); } }
@@ -133,7 +133,7 @@ function buildPDF(c, label){
    ['Mobile', c.phone||'-'],
    ['Loan Date', c.date],
    ['Given Amount', 'Rs. '+c.given],
-   ['Interest Rate', c.rate+'% Monthly'],
+   ['Interest Rate', c.rate ? c.rate+'% Monthly' : 'No Interest'],
    ['Status', c.closed ? 'ACCOUNT CLOSED' : 'Active']
   ],
   theme:'grid',
@@ -197,7 +197,7 @@ function viewStatement(id, pdfName){
  all.forEach(r=>{ rows+=`<tr><td>${r.date}</td><td>${r.type}</td><td>Rs. ${r.amt}</td></tr>`; });
  document.getElementById('stBody').innerHTML = `
   <div class="info-row"><span>Given Amount</span><b>Rs. ${c.given}</b></div>
-  <div class="info-row"><span>Rate</span><b>${c.rate}% Monthly</b></div>
+  <div class="info-row"><span>Rate</span><b>${c.rate ? c.rate+'% Monthly' : 'No Interest'}</b></div>
   <div class="info-row"><span>Remaining Principal</span><b>Rs. ${remainingPrincipal(c)}</b></div>
   <div class="info-row"><span>Pending Interest</span><b>Rs. ${pendingInterest(c)}</b></div>
   <div class="info-row"><span>Loan Date</span><b>${c.date}</b></div>
@@ -245,7 +245,6 @@ function showNotifications(dueList){
 }
 function render(){
  checkAutoPDF();
- // Due list - stays on top till interest entry
  let dueList = data.filter(c=>isDue(c));
  let dueHtml = '';
  if(dueList.length>0){
@@ -257,7 +256,6 @@ function render(){
    dueHtml += `<small>Ye list tab tak upar rahegi jab tak Interest Received ki entry nahi kar dete.</small></div>`;
  }
  document.getElementById('dueBox').innerHTML = dueHtml;
- // Sort: Due clients first, then others
  let sorted = [...data].sort((a,b)=>{
    let da = isDue(a)?0:1, db = isDue(b)?0:1;
    if(da!==db) return da-db;
@@ -273,7 +271,7 @@ function render(){
    <small>${c.phone||''} | Loan Date: ${c.date}</small>
    <div style="margin-top:10px">
     <div class="info-row"><span>Given Amount</span><b>Rs. ${c.given}</b></div>
-    <div class="info-row"><span>Rate</span><b>${c.rate}% Monthly</b></div>
+    <div class="info-row"><span>Rate</span><b>${c.rate ? c.rate+'% Monthly' : 'No Interest'}</b></div>
     <div class="info-row"><span>Remaining Principal</span><b>Rs. ${rem}</b></div>
     <div class="info-row"><span>Pending Interest</span><b>${pend<0?pend+' (Advance)':pend}</b></div>
     <div class="info-row"><span>Principal Received</span><span>Rs. ${totalPrincipalPaid(c)}</span></div>
