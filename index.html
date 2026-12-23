@@ -8,8 +8,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
 *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:#F2F4F7;padding:0;padding-bottom:30px;color:#111}
-.topbar{background:#111;color:#fff;padding:16px 16px 14px;position:sticky;top:0;z-index:10;border-radius:0 0 20px 20px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+body{margin:0;background:#F2F4F7;padding:0;padding-bottom:90px;color:#111}
+.topbar{background:#0B0F14;color:#fff;padding:16px 16px 14px;position:sticky;top:0;z-index:10;border-radius:0 0 20px 20px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
 .topbar h1{margin:0;font-size:22px}
 .topbar p{margin:4px 0 0;font-size:12px;opacity:.7}
 .wrap{padding:12px}
@@ -24,7 +24,7 @@ body{margin:0;background:#F2F4F7;padding:0;padding-bottom:30px;color:#111}
 .client-bal b{font-size:17px;color:#111}
 .client-bal span{display:block;font-size:11px;color:#64748B;margin-top:2px}
 .client-date{font-size:12px;color:#BE123C;font-weight:700;margin-top:3px}
-.arrow{font-size:20px;color:#94A3B8;flex-shrink:0;transition:.2s}
+.arrow{font-size:22px;color:#94A3B8;flex-shrink:0;transition:.2s}
 .arrow.open{transform:rotate(90deg)}
 .client-body{padding:0 16px 16px;border-top:1px dashed #E2E8F0;display:none}
 .client-body.show{display:block}
@@ -58,14 +58,19 @@ small{color:#64748B}
 #loginScreen{max-width:400px;margin:60px auto;text-align:center;padding:12px}
 #mainApp{display:none}
 #shareView{display:none}
-.sync{font-size:12px;text-align:center;color:#0A7A42;font-weight:600;margin:4px 0}
-.total-box{background:#111;color:#fff;border-radius:18px;padding:16px;margin-bottom:12px}
+.total-box{background:#0B0F14;color:#fff;border-radius:18px;padding:16px;margin-bottom:12px}
 .total-box h3{margin:0;font-size:13px;opacity:.7;font-weight:600}
 .total-box h2{margin:6px 0 0;font-size:28px}
 .total-grid{display:flex;gap:10px;margin-top:12px}
 .total-grid div{flex:1;background:rgba(255,255,255,.12);border-radius:12px;padding:10px}
 .total-grid small{color:#ddd;display:block;font-size:11px}
 .total-grid b{font-size:15px}
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #E2E8F0;display:flex;justify-content:space-around;padding:8px 0 14px;z-index:20;box-shadow:0 -2px 12px rgba(0,0,0,.06)}
+.bottom-nav button{background:none;color:#64748B;padding:6px 10px;margin:0;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
+.bottom-nav button span{font-size:20px}
+.bottom-nav button.active{color:#0B0F14}
+.bottom-nav button.add-btn{background:#0B0F14;color:#fff;border-radius:50%;width:52px;height:52px;flex:none;margin-top:-26px;font-size:22px;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.section-title{font-size:16px;font-weight:800;margin:14px 2px 8px}
 </style>
 </head>
 <body>
@@ -88,7 +93,7 @@ small{color:#64748B}
 <div class="wrap">
 <div id="totalBox"></div>
 <div id="dueBox"></div>
-<div class="card">
+<div class="card" id="addClientCard">
 <h3 style="margin:0 0 8px">Add New Client</h3>
 <input id="cname" placeholder="Client Name">
 <input id="cphone" placeholder="Mobile Number">
@@ -98,8 +103,16 @@ small{color:#64748B}
 <input id="cremark" placeholder="Remark">
 <button class="green" style="width:100%" onclick="addClient()">+ Add Client</button>
 </div>
+<div class="section-title">Clients</div>
 <div id="list"></div>
-<div class="card"><h3 style="margin:0 0 8px">History</h3><div id="history"></div></div>
+<div class="card" id="historyCard"><h3 style="margin:0 0 8px">History</h3><div id="history"></div></div>
+</div>
+<div class="bottom-nav" id="bottomNav">
+<button class="active" onclick="navHome(this)"><span>⌂</span>Home</button>
+<button onclick="navClients(this)"><span>👥</span>Clients</button>
+<button class="add-btn" onclick="navAdd(this)">+</button>
+<button onclick="navHistory(this)"><span>◷</span>History</button>
+<button onclick="navDue(this)"><span>!</span>Due</button>
 </div>
 </div>
 
@@ -204,7 +217,7 @@ else {
 
 <script>
 let data = JSON.parse(localStorage.getItem('interestData')||'[]').map(c=>window.normalizeClient?window.normalizeClient(c):c);
-let expandedIds = new Set();
+let expandedId = null;
 document.getElementById('cdate').value = new Date().toISOString().slice(0,10);
 async function save(){ localStorage.setItem('interestData', JSON.stringify(data)); if(window.cloudSave) await window.cloudSave(); render(); }
 function totalPrincipalPaidLoan(l){ return (l.principalPaid||[]).reduce((s,p)=>s+p.amount,0); }
@@ -223,16 +236,22 @@ function nextDueDate(c){
  return earliest.toISOString().slice(0,10);
 }
 function toggleClient(id){
- if(expandedIds.has(id)) expandedIds.delete(id); else expandedIds.add(id);
+ if(expandedId === id) expandedId = null; else expandedId = id;
  render();
 }
+function navHome(el){ setActive(el); window.scrollTo({top:0,behavior:'smooth'}); }
+function navClients(el){ setActive(el); document.getElementById('list').scrollIntoView({behavior:'smooth'}); }
+function navAdd(el){ setActive(el); document.getElementById('addClientCard').scrollIntoView({behavior:'smooth'}); document.getElementById('cname').focus(); }
+function navHistory(el){ setActive(el); document.getElementById('historyCard').scrollIntoView({behavior:'smooth'}); }
+function navDue(el){ setActive(el); document.getElementById('dueBox').scrollIntoView({behavior:'smooth'}); }
+function setActive(el){ document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.remove('active')); if(el) el.classList.add('active'); }
 function addClient(){
  let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value||0, dt=cdate.value||new Date().toISOString().slice(0,10), rem=cremark.value.trim();
  if(!n||!amt) return alert('Please fill Name and Amount.');
  let loan = { id: Date.now(), given: amt, rate: rate, date: dt, remark: rem, principalPaid:[], interestPaid:[], pdfs:[] };
  let newId = Date.now();
  data.push({id:newId, name:n, phone:p, remark:'', closed:false, loans:[loan]});
- expandedIds.add(newId);
+ expandedId = newId;
  cname.value=cphone.value=camt.value=crate.value=cremark.value=''; document.getElementById('cdate').value=new Date().toISOString().slice(0,10); save();
 }
 function addLoan(cid){
@@ -279,13 +298,10 @@ function editClient(id){
  let c=data.find(x=>x.id==id);
  let n=prompt('Edit Client Name',c.name); if(n) c.name=n;
  let ph=prompt('Edit Mobile Number',c.phone||''); if(ph!==null) c.phone=ph;
+ let rem=prompt('Edit Remark',c.remark||''); if(rem!==null) c.remark=rem;
  save();
 }
-function editClientRemark(id){
- let c=data.find(x=>x.id==id);
- let rem=prompt('Edit Remark',c.remark||''); if(rem!==null){ c.remark=rem; save(); }
-}
-function delClient(id){ if(confirm('Delete this client?')){ data=data.filter(x=>x.id!=id); expandedIds.delete(id); save(); } }
+function delClient(id){ if(confirm('Delete this client?')){ data=data.filter(x=>x.id!=id); if(expandedId===id) expandedId=null; save(); } }
 function closeAccount(id){ if(confirm('Mark as Closed?')){ let c=data.find(x=>x.id==id); c.closed=true; save(); } }
 function shareLink(cid){
  let base = window.location.origin + window.location.pathname;
@@ -357,7 +373,7 @@ function render(){
   let totalPend = c.loans.reduce((s,l)=>s+Math.max(0,pendingInterestLoan(l)),0);
   let totalBal = totalRem+Math.max(0,totalPend);
   let anyDue = c.loans.some(l=>isLoanDue(l));
-  let isOpen = expandedIds.has(c.id);
+  let isOpen = expandedId === c.id;
   let dueBadge = anyDue ? `<span class="badge badge-due">DUE</span>` : '';
   let loanDates = c.loans.map(l=>l.date).join(', ');
   let remarkHtml = c.remark ? `<div class="remark-box">Remark: ${c.remark}</div>` : '';
@@ -395,7 +411,7 @@ function render(){
    ${remarkHtml}
    ${loansHtml}
    <div class="flex"><button class="purple" onclick="addLoan(${c.id})">+ Add New Loan</button><button class="blue" onclick="shareLink(${c.id})">Share Link</button></div>
-   <div class="flex"><button onclick="editClient(${c.id})">Edit Client</button><button onclick="editClientRemark(${c.id})">Edit Remark</button><button class="red" onclick="delClient(${c.id})">Delete Client</button></div>
+   <div class="flex"><button onclick="editClient(${c.id})">Edit Client</button><button class="red" onclick="delClient(${c.id})">Delete Client</button></div>
    <div class="flex"><button class="orange" onclick="closeAccount(${c.id})">Close Account</button></div>
    </div>
    </div>`;
