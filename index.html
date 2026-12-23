@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Interest Ledger - Secure</title>
+<title>Interest Ledger - Cloud</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
@@ -38,6 +38,7 @@ small{color:#64748b}
 .modal-box{background:#fff;border-radius:16px;padding:16px;max-width:520px;margin:20px auto;width:100%}
 #loginScreen{max-width:400px;margin:60px auto;text-align:center}
 #mainApp{display:none}
+.sync{font-size:12px;text-align:center;color:#0a7a42;font-weight:600;margin:4px 0}
 </style>
 </head>
 <body>
@@ -50,12 +51,13 @@ small{color:#64748b}
 <input id="loginPass" type="password" placeholder="Password">
 <button class="green" style="width:100%" onclick="doLogin()">Login</button>
 <p id="loginError" style="color:#e11d48;font-size:13px;word-break:break-word"></p>
-<small>Only 1 user can login.</small>
+<small>Data Firebase Cloud me save hoga.</small>
 </div>
 </div>
 
 <div id="mainApp">
 <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:8px 0">Interest Ledger</h2><button class="red" style="padding:8px 12px;font-size:13px" onclick="doLogout()">Logout</button></div>
+<p class="sync" id="syncStatus">☁️ Cloud Connected - Data Firebase me save hoga</p>
 <div id="dueBox"></div>
 <div class="card">
 <h3 style="margin:0 0 8px">Add New Client</h3>
@@ -81,6 +83,7 @@ small{color:#64748b}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC_5iNQWLc5SSzC-suhlIMOv1e6EGc7CA8",
@@ -93,6 +96,8 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+const db = getFirestore(app);
+let currentUid = null;
 
 window.doLogin = async function(){
   let email = document.getElementById('loginEmail').value.trim();
@@ -106,12 +111,45 @@ window.doLogin = async function(){
   }
 }
 window.doLogout = async function(){ await signOut(auth); }
-onAuthStateChanged(auth, (user)=>{
+
+async function loadFromCloud(uid){
+  try{
+    document.getElementById('syncStatus').innerText = '☁️ Loading from Cloud...';
+    const dRef = doc(db, "ledgers", uid);
+    const snap = await getDoc(dRef);
+    if(snap.exists()){
+      data = snap.data().clients || [];
+      localStorage.setItem('interestData', JSON.stringify(data));
+    } else {
+      let local = JSON.parse(localStorage.getItem('interestData')||'[]');
+      if(local.length>0){
+        data = local;
+        await setDoc(dRef, { clients: data });
+      } else { data = []; }
+    }
+    document.getElementById('syncStatus').innerText = '☁️ Cloud Connected - Data Firebase me save hoga';
+  }catch(e){
+    document.getElementById('syncStatus').innerText = '⚠️ Cloud Error: ' + e.message + ' - Local me save hoga';
+    data = JSON.parse(localStorage.getItem('interestData')||'[]');
+  }
+  render();
+}
+window.loadFromCloud = loadFromCloud;
+window.getCurrentUid = ()=>currentUid;
+window.cloudSave = async function(){
+  localStorage.setItem('interestData', JSON.stringify(data));
+  if(!currentUid) return;
+  try{ await setDoc(doc(db, "ledgers", currentUid), { clients: data }); document.getElementById('syncStatus').innerText = '☁️ Saved to Cloud ✓ ' + new Date().toLocaleTimeString('en-IN'); }catch(e){ document.getElementById('syncStatus').innerText = '⚠️ Cloud Save Fail: ' + e.message; }
+}
+
+onAuthStateChanged(auth, async (user)=>{
   if(user){
+    currentUid = user.uid;
     document.getElementById('loginScreen').style.display='none';
     document.getElementById('mainApp').style.display='block';
-    render();
+    await loadFromCloud(user.uid);
   } else {
+    currentUid = null;
     document.getElementById('loginScreen').style.display='block';
     document.getElementById('mainApp').style.display='none';
   }
@@ -121,7 +159,11 @@ onAuthStateChanged(auth, (user)=>{
 <script>
 let data = JSON.parse(localStorage.getItem('interestData')||'[]');
 document.getElementById('cdate').value = new Date().toISOString().slice(0,10);
-function save(){ localStorage.setItem('interestData', JSON.stringify(data)); render(); }
+async function save(){
+  localStorage.setItem('interestData', JSON.stringify(data));
+  if(window.cloudSave) await window.cloudSave();
+  render();
+}
 function addClient(){
  let n=cname.value.trim(), p=cphone.value.trim(), amt=+camt.value, rate=+crate.value||0, dt=cdate.value||new Date().toISOString().slice(0,10), rem=cremark.value.trim();
  if(!n||!amt) return alert('Please fill Name and Amount. Interest is Optional.');
@@ -175,7 +217,7 @@ function viewStatement(id, pdfName){
  document.getElementById('statementModal').style.display='block';
 }
 function closeStatement(){ document.getElementById('statementModal').style.display='none'; }
-function checkAutoPDF(){ let now=new Date(); data.forEach(c=>{ let loanDate=new Date(c.date); let monthsPassed=(now.getFullYear()-loanDate.getFullYear())*12+(now.getMonth()-loanDate.getMonth()); if(monthsPassed>=1){ let ml=now.toLocaleDateString('en-IN',{month:'long',year:'numeric'}); if(!c.pdfs.some(p=>p.name.includes(ml))){ c.pdfs.push({name:`Monthly Auto - ${ml}`, date:now.toISOString().slice(0,10), auto:true}); } } }); localStorage.setItem('interestData', JSON.stringify(data)); }
+function checkAutoPDF(){ let now=new Date(); data.forEach(c=>{ let loanDate=new Date(c.date); let monthsPassed=(now.getFullYear()-loanDate.getFullYear())*12+(now.getMonth()-loanDate.getMonth()); if(monthsPassed>=1){ let ml=now.toLocaleDateString('en-IN',{month:'long',year:'numeric'}); if(!c.pdfs.some(p=>p.name.includes(ml))){ c.pdfs.push({name:`Monthly Auto - ${ml}`, date:now.toISOString().slice(0,10), auto:true}); } } }); }
 function sendDueNotifications(dueList){ if(!('Notification' in window)) return; if(Notification.permission === 'default'){ Notification.requestPermission().then(p=>{ if(p==='granted') showNotifications(dueList); }); } else if(Notification.permission === 'granted'){ showNotifications(dueList); } }
 function showNotifications(dueList){ let today = new Date().toISOString().slice(0,10); let lastNotified = localStorage.getItem('lastDueNotifyDate'); if(lastNotified === today) return; if(dueList.length===0) return; dueList.forEach(c=>{ let pend = pendingInterest(c); try{ new Notification(c.name + ' - Interest Due Rs. ' + pend, { body: 'Interest Due - Rs. ' + pend + ' | Loan Date: ' + c.date, tag: 'due-'+c.id }); }catch(e){} }); localStorage.setItem('lastDueNotifyDate', today); }
 function render(){
@@ -189,7 +231,6 @@ function render(){
  document.getElementById('list').innerHTML=h||'<p style="text-align:center">No entry yet</p>';
  let hh='<table><tr><th>Date</th><th>Name</th><th>Type</th><th>Amount</th></tr>'; data.forEach(c=>{ c.principalPaid.forEach(p=>{ hh+=`<tr><td>${p.date}</td><td>${c.name}</td><td>Principal</td><td>Rs. ${p.amount}</td></tr>` }); c.interestPaid.forEach(p=>{ hh+=`<tr><td>${p.date}</td><td>${c.name}</td><td>Interest</td><td>Rs. ${p.amount}</td></tr>` }); }); hh+='</table>'; document.getElementById('history').innerHTML=hh; sendDueNotifications(dueList);
 }
-render();
 </script>
 </body>
 </html>
