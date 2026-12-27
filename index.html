@@ -100,7 +100,7 @@ small{color:#64748B}
 <input id="camt" type="number" placeholder="Loan Amount" inputmode="numeric">
 <input id="crate" type="number" placeholder="Interest % Monthly" inputmode="decimal">
 <input id="cdate" type="date">
-<input id="cremark" placeholder="Remark">
+<input id="cremark" placeholder="Remark (Private - Client will NOT see)">
 <button class="green" style="width:100%" onclick="addClient()">+ Add Client</button>
 </div>
 <div class="section-title">Clients</div>
@@ -160,7 +160,8 @@ async function syncShared(){
   try{
     for(let c of data){
       let slug = ensureSlug(c, data);
-      let pub = { name: c.name, phone: c.phone||'', closed: !!c.closed, slug: slug, loans: (c.loans||[]).map(l=>({ id:l.id, given:l.given, rate:l.rate, date:l.date, remark:l.remark||'', principalPaid:l.principalPaid||[], interestPaid:l.interestPaid||[] })) };
+      // FIX: Remark NOT sent to Shared / Client view - Private Only
+      let pub = { name: c.name, phone: c.phone||'', closed: !!c.closed, slug: slug, loans: (c.loans||[]).map(l=>({ id:l.id, given:l.given, rate:l.rate, date:l.date, principalPaid:l.principalPaid||[], interestPaid:l.interestPaid||[] })) };
       await setDoc(doc(db, "sharedClients", String(slug)), pub);
       await setDoc(doc(db, "sharedClients", String(c.id)), pub);
     }
@@ -205,6 +206,7 @@ async function loadSharedView(clientId){
       totalGiven+=l.given; totalRem+=rem; totalPend+=pend;
       let rows='';
       [...(l.principalPaid||[]).map(p=>({date:p.date,type:'Principal Received',amt:p.amount})), ...(l.interestPaid||[]).map(p=>({date:p.date,type:'Interest Received',amt:p.amount}))].sort((a,b)=>new Date(a.date)-new Date(b.date)).forEach(r=>{ rows+=`<tr><td>${r.date}</td><td>${r.type}</td><td>Rs. ${r.amt}</td></tr>`; });
+      // FIX: Remark line REMOVED from Share View - Client will NOT see remark
       loansHtml += `<div class="card"><h3 style="margin:0 0 8px">Loan ${idx+1} - Rs. ${l.given}</h3>
       <div class="info-row"><span>Date</span><b>${l.date}</b></div>
       <div class="info-row"><span>Amount</span><b>Rs. ${l.given}</b></div>
@@ -214,7 +216,6 @@ async function loadSharedView(clientId){
       <div class="info-row"><span>Interest Received</span><b>Rs. ${ip}</b></div>
       <div class="info-row"><span>Interest Pending</span><b>Rs. ${pend}</b></div>
       <div class="info-row"><span>Total Remaining</span><b>Rs. ${rem+pend}</b></div>
-      ${l.remark?`<div class="remark-box">${l.remark}</div>`:''}
       <h4>Payment History</h4><table><tr><th>Date</th><th>Type</th><th>Amount</th></tr>${rows||'<tr><td colspan=3>No payment yet</td></tr>'}</table></div>`;
     });
     el.innerHTML = `<div class="topbar" style="border-radius:0 0 20px 20px"><h1 style="text-align:center">${c.name}</h1><p style="text-align:center">Statement - Read Only</p></div><div style="padding:12px"><div class="card"><div class="info-row"><span>Total Taken</span><b>Rs. ${totalGiven}</b></div><div class="info-row"><span>Total Principal Remaining</span><b>Rs. ${totalRem}</b></div><div class="info-row"><span>Total Interest Pending</span><b>Rs. ${totalPend}</b></div><div class="info-row"><span>Total Remaining</span><b>Rs. ${totalRem+totalPend}</b></div></div>${loansHtml}</div>`;
@@ -276,7 +277,7 @@ function addLoan(cid){
  let amt=+prompt('Loan Amount?')||0; if(!amt) return;
  let rate=+prompt('Interest % Monthly (0 = No Interest)')||0;
  let dt=prompt('Loan Date (YYYY-MM-DD)', new Date().toISOString().slice(0,10))||new Date().toISOString().slice(0,10);
- let rem=prompt('Remark (Optional)','')||'';
+ let rem=prompt('Remark (Private - Client will NOT see)','')||'';
  let c=data.find(x=>x.id==cid);
  c.loans.push({id:Date.now(), given:amt, rate:rate, date:dt, remark:rem, principalPaid:[], interestPaid:[], pdfs:[]});
  save();
@@ -286,7 +287,7 @@ function editLoan(cid, lid){
  let g=prompt('Edit Loan Amount', l.given); if(g!==null && g!=='') l.given=+g;
  let r=prompt('Edit Interest % Monthly', l.rate); if(r!==null && r!=='') l.rate=+r||0;
  let d=prompt('Edit Loan Date (YYYY-MM-DD)', l.date); if(d) l.date=d;
- let rem=prompt('Edit Remark', l.remark||''); if(rem!==null) l.remark=rem;
+ let rem=prompt('Edit Remark (Private)', l.remark||''); if(rem!==null) l.remark=rem;
  save();
 }
 function deleteLoan(cid, lid){
